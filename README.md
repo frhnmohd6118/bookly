@@ -1,8 +1,7 @@
 # Bookly
 
-Bookly is a CGT 390 progress-checkpoint prototype for discovering books through
-reader-created posts. It is built with Next.js App Router, TypeScript, and
-Tailwind CSS (with a small layer of custom CSS for the visual system).
+Bookly is a CGT 390 project for discovering books through reader-created posts.
+It is built with Next.js App Router, TypeScript, Tailwind CSS, and Supabase.
 
 ## Run locally
 
@@ -13,28 +12,39 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-## What works in this prototype
+## What works
 
-- Discover a feed of reader notes linked to a local catalog of 15 books.
+- Discover a feed of reader notes linked to the Supabase catalog.
 - Browse one immersive post at a time with vertical scroll snapping, touch,
   wheel, keyboard, and visible previous/next controls.
 - Filter by genre and search post text, tags, titles, and authors.
-- Set genre interests to prioritize matching posts while leaving room for
-  recommendations outside those interests.
-- Open book detail pages, read related posts, and save or remove books from
-  My Library.
-- Create a review, recommendation, reaction, excerpt, or plot hook linked to
-  a catalog book. New posts appear at the top of Discover.
-- Keep saved books, new posts, and reading interests in browser localStorage.
-- Browse eight fictional demo reader profiles. Demo readers and demo posts are
-  explicitly labeled; the one included verbatim excerpt is from Mary Shelley's
-  public-domain *Frankenstein* (1818).
+- Sign up, sign in, and sign out with Supabase Auth.
+- Save books, publish posts, and manage reading preferences on the user's
+  account; database access is scoped by Row Level Security.
+- Browse book details, saved books, reader posts, and fictional demo profiles.
+- Import valid data from the old local-only prototype after signing in.
+  Original browser storage is left untouched, and a JSON backup can be
+  downloaded from Profile.
 - Use responsive desktop sidebar and mobile navigation, visible keyboard focus,
   reduced-motion support, and semantic form controls.
 
-The demo profile and sample content are fictional. There is no authentication,
-backend, synchronization between devices, comments, or social graph in this
-checkpoint prototype.
+The demo profiles and sample posts are fictional and separate from authenticated
+readers. The public catalog and published feed are served through Bookly API
+routes; account data uses the signed-in Supabase session and RLS.
+
+## Supabase configuration
+
+Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in
+`.env.local`. In Supabase Auth, enable Email sign-in and configure the project
+Site URL and redirect allowlist for `/auth/callback` on local development and
+your deployed site. Email confirmation behavior is controlled by Supabase Auth.
+
+The database schema and seed data are in `supabase/schema.sql` and
+`supabase/seed.sql`; run the schema before the seed when setting up a new
+project. Do not rerun them on the already-populated project unless needed.
+
+Legacy local data is not automatically deleted after import. Keep or download
+the backup until you have verified your account data.
 
 ## Checks
 
@@ -44,8 +54,8 @@ npm run typecheck
 npm run build
 ```
 
-## Next steps
+## Remaining manual verification
 
-- Add an account and backend when the prototype moves beyond local-only storage.
-- Replace the CSS-created book-cover illustrations with licensed cover artwork.
-- Add user testing and refine the feed and recommendation controls.
+Test email confirmation and login with a real Supabase account. Verify library,
+posts, and preferences survive a refresh and a sign-out/sign-in cycle, and
+confirm that one account cannot read or change another account's private rows.

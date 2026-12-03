@@ -1,16 +1,61 @@
 "use client";
 
 import Link from "next/link";
-import { BOOKS } from "@/lib/bookly-data";
+import { useEffect, useState } from "react";
 import { useBookly } from "@/lib/bookly-context";
 import { BookCover } from "@/components/book-cover";
 import { Icon } from "@/components/icon";
 import { PostCard } from "@/components/post-card";
+import { booklyApi } from "@/lib/bookly-api";
+import type { Book } from "@/lib/bookly-data";
 
 export function BookDetail({ bookId }: { bookId: string }) {
-  const { posts, savedBookIds, toggleSavedBook } = useBookly();
-  const book = BOOKS.find((item) => item.id === bookId);
-  if (!book) return null;
+  const { posts, savedBookIds, toggleSavedBook, pendingBookIds, user } = useBookly();
+  const [bookResult, setBookResult] = useState<{
+    id: string;
+    book?: Book;
+    error?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    booklyApi<{ book: Book }>(`/api/books/${encodeURIComponent(bookId)}`)
+      .then(({ book: result }) => {
+        if (active) setBookResult({ id: bookId, book: result });
+      })
+      .catch((error: unknown) => {
+        console.error("Could not retrieve this book's details.", error);
+        if (active) {
+          setBookResult({
+            id: bookId,
+            error:
+              error instanceof Error
+                ? error.message
+                : "Could not retrieve this book.",
+          });
+        }
+      })
+
+    return () => {
+      active = false;
+    };
+  }, [bookId]);
+
+  const currentBookResult = bookResult?.id === bookId ? bookResult : null;
+  const book = currentBookResult?.book;
+  if (!book) {
+    return (
+      <div className="page-wrap book-detail-page">
+        {currentBookResult?.error ? (
+          <p className="form-error" role="alert">{currentBookResult.error}</p>
+        ) : (
+          <p className="data-loading" role="status">
+            Finding this book…
+          </p>
+        )}
+      </div>
+    );
+  }
 
   const relatedPosts = posts.filter((post) => post.bookId === book.id);
   const saved = savedBookIds.includes(book.id);
@@ -37,11 +82,16 @@ export function BookDetail({ bookId }: { bookId: string }) {
             className={`button ${saved ? "button-saved" : "button-primary"}`}
             onClick={() => toggleSavedBook(book.id)}
             aria-pressed={saved}
+            disabled={pendingBookIds.includes(book.id)}
           >
             <Icon name={saved ? "check" : "bookmark"} />
-            {saved ? "Saved to My Library" : "Save to My Library"}
+            {saved
+              ? "Saved to My Library"
+              : user
+                ? "Save to My Library"
+                : "Sign in to save this book"}
           </button>
-          <p className="detail-storage-note"><Icon name="leaf" /> Saves on this device</p>
+          <p className="detail-storage-note"><Icon name="leaf" /> Saves to your Bookly account</p>
         </div>
         <span className="detail-sparkle detail-sparkle-one" aria-hidden="true">✳</span>
         <span className="detail-sparkle detail-sparkle-two" aria-hidden="true">✳</span>

@@ -38,6 +38,10 @@ export type ReaderPost = {
   isDemo: boolean;
 };
 
+export type FeedPost = ReaderPost & {
+  reader: Reader;
+};
+
 export const GENRES = [
   "Fantasy",
   "Romance",

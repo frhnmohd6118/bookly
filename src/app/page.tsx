@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { PostCard } from "@/components/post-card";
 import { Icon } from "@/components/icon";
-import { BOOKS, GENRES } from "@/lib/bookly-data";
+import { GENRES } from "@/lib/bookly-data";
 import { useBookly } from "@/lib/bookly-context";
 
 export default function DiscoverPage() {
-  const { interests, posts, storageNotice } = useBookly();
+  const { books, interests, posts, storageNotice, loading } = useBookly();
   const [activeGenre, setActiveGenre] = useState("For you");
   const [search, setSearch] = useState("");
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -16,8 +16,9 @@ export default function DiscoverPage() {
 
   const visiblePosts = useMemo(() => {
     const query = search.trim().toLowerCase();
+    const booksById = new Map(books.map((book) => [book.id, book]));
     const matching = posts.filter((post) => {
-      const book = BOOKS.find((item) => item.id === post.bookId);
+      const book = booksById.get(post.bookId);
       if (!book) return false;
       const genreMatches =
         activeGenre === "For you" ||
@@ -35,13 +36,11 @@ export default function DiscoverPage() {
     if (activeGenre !== "For you" || interests.length === 0) return matching;
 
     const favored = matching.filter((post) =>
-      interests.includes(BOOKS.find((book) => book.id === post.bookId)?.genre ?? ""),
+      interests.includes(booksById.get(post.bookId)?.genre ?? ""),
     );
     const discovery = matching.filter(
       (post) =>
-        !interests.includes(
-          BOOKS.find((book) => book.id === post.bookId)?.genre ?? "",
-        ),
+        !interests.includes(booksById.get(post.bookId)?.genre ?? ""),
     );
     const mixed: typeof posts = [];
     let favoredIndex = 0;
@@ -53,7 +52,7 @@ export default function DiscoverPage() {
       discoveryIndex += 1;
     }
     return mixed;
-  }, [activeGenre, interests, posts, search]);
+  }, [activeGenre, books, interests, posts, search]);
 
   const filters = ["For you", "All genres", ...GENRES];
 
@@ -140,7 +139,9 @@ export default function DiscoverPage() {
         </label>
       </div>
 
-      {visiblePosts.length > 0 ? (
+      {loading && posts.length === 0 ? (
+        <p className="data-loading" role="status">Finding a few good reads…</p>
+      ) : visiblePosts.length > 0 ? (
         <section
           className="post-feed immersive-feed"
           aria-label="Reader-created book posts"

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BOOKS, READERS, type ReaderPost } from "@/lib/bookly-data";
+import type { FeedPost } from "@/lib/bookly-data";
 import { Icon } from "@/components/icon";
 import { BookCover } from "@/components/book-cover";
 import { useBookly } from "@/lib/bookly-context";
@@ -14,20 +14,20 @@ export function PostCard({
   totalPosts,
   onNavigate,
 }: {
-  post: ReaderPost;
+  post: FeedPost;
   immersive?: boolean;
   index?: number;
   currentNumber?: number;
   totalPosts?: number;
   onNavigate?: (direction: -1 | 1) => void;
 }) {
-  const { savedBookIds, toggleSavedBook } = useBookly();
-  const book = BOOKS.find((item) => item.id === post.bookId);
-  const reader = READERS.find((item) => item.id === post.userId);
-
-  if (!book || !reader) return null;
+  const { books, savedBookIds, toggleSavedBook, pendingBookIds } = useBookly();
+  const book = books.find((item) => item.id === post.bookId);
+  const reader = post.reader;
+  if (!book) return null;
 
   const isSaved = savedBookIds.includes(book.id);
+  const isPending = pendingBookIds.includes(book.id);
   const typeClass = post.type.toLowerCase().replaceAll(" ", "-");
 
   return (
@@ -46,7 +46,7 @@ export function PostCard({
             <span>@{reader.handle}</span>
           </div>
           <span className="post-dot" aria-hidden="true">·</span>
-          <time>{post.createdAt}</time>
+          <time dateTime={post.createdAt}>{formatPostDate(post.createdAt)}</time>
           {post.isDemo && <span className="demo-pill">DEMO</span>}
         </div>
 
@@ -90,6 +90,7 @@ export function PostCard({
               className={`save-icon-button${isSaved ? " is-saved" : ""}`}
               onClick={() => toggleSavedBook(book.id)}
               aria-pressed={isSaved}
+              disabled={isPending}
               aria-label={isSaved ? `Remove ${book.title} from My Library` : `Save ${book.title} to My Library`}
               title={isSaved ? "Saved to My Library" : "Save book"}
             >
@@ -106,6 +107,7 @@ export function PostCard({
             className={`post-rail-button${isSaved ? " is-saved" : ""}`}
             onClick={() => toggleSavedBook(book.id)}
             aria-pressed={isSaved}
+            disabled={isPending}
             aria-label={isSaved ? `Remove ${book.title} from My Library` : `Save ${book.title} to My Library`}
           >
             <span className="post-rail-icon"><Icon name={isSaved ? "check" : "bookmark"} /></span>
@@ -147,4 +149,20 @@ export function PostCard({
       )}
     </article>
   );
+}
+
+function formatPostDate(value: string) {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return value;
+
+  const elapsedSeconds = Math.round((timestamp - Date.now()) / 1000);
+  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  if (Math.abs(elapsedSeconds) < 60) return formatter.format(elapsedSeconds, "second");
+  if (Math.abs(elapsedSeconds) < 3600) {
+    return formatter.format(Math.round(elapsedSeconds / 60), "minute");
+  }
+  if (Math.abs(elapsedSeconds) < 86400) {
+    return formatter.format(Math.round(elapsedSeconds / 3600), "hour");
+  }
+  return formatter.format(Math.round(elapsedSeconds / 86400), "day");
 }

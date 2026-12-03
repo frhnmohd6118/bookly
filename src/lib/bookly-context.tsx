@@ -9,200 +9,411 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useRouter } from "next/navigation";
 import {
-  BOOKS,
-  DEMO_POSTS,
   GENRES,
-  READERS,
-  isReaderPost,
-  type ReaderPost,
+  type Book,
+  type FeedPost,
+  type PostType,
+  type Reader,
 } from "@/lib/bookly-data";
+import { booklyApi } from "@/lib/bookly-api";
+import {
+  downloadLegacyBackup,
+  readLegacyLocalData,
+  type LegacySnapshot,
+} from "@/lib/legacy-local-data";
 
-type BooklyContextValue = {
-  savedBookIds: string[];
-  posts: ReaderPost[];
-  interests: string[];
-  hydrated: boolean;
-  storageNotice: string;
-  toggleSavedBook: (bookId: string) => void;
-  addPost: (post: ReaderPost) => void;
-  toggleInterest: (interest: string) => void;
+type ReaderProfile = {
+  id: string;
+  handle: string | null;
+  display_name: string;
+  initials: string;
+  color: string;
+  bio: string;
 };
 
-const STORAGE_KEY = "bookly-prototype-v1";
-const POST_RECOVERY_KEY = `${STORAGE_KEY}-post-recovery`;
+export type BooklyUser = {
+  id: string;
+  email: string;
+  profile: ReaderProfile | null;
+};
+
+type BooklyContextValue = {
+  books: Book[];
+  posts: FeedPost[];
+  readers: Reader[];
+  savedBookIds: string[];
+  interests: string[];
+  user: BooklyUser | null;
+  hydrated: boolean;
+  loading: boolean;
+  pendingBookIds: string[];
+  errorNotice: string;
+  storageNotice: string;
+  legacySnapshot: LegacySnapshot;
+  migrationMessage: string;
+  migrating: boolean;
+  refreshData: () => Promise<void>;
+  toggleSavedBook: (bookId: string) => Promise<void>;
+  addPost: (post: {
+    bookId: string;
+    type: PostType;
+    content: string;
+    tags: string[];
+  }) => Promise<boolean>;
+  toggleInterest: (interest: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  migrateLocalData: () => Promise<void>;
+  exportLocalData: () => void;
+  clearErrorNotice: () => void;
+};
+
+const DEFAULT_INTERESTS = ["Fantasy", "Romance"];
+const EMPTY_LEGACY_SNAPSHOT: LegacySnapshot = {
+  hasData: false,
+  savedBookIds: [],
+  interests: [],
+  authoredPosts: [],
+  invalidEntryCount: 0,
+  readError: false,
+  raw: {},
+};
 const BooklyContext = createContext<BooklyContextValue | null>(null);
 
-function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) && value.every((item) => typeof item === "string")
-  );
-}
-
-function isSavedBookIds(value: unknown): value is string[] {
-  return (
-    isStringArray(value) &&
-    value.every((id) => BOOKS.some((book) => book.id === id))
-  );
-}
-
-function isInterestList(value: unknown): value is string[] {
-  return (
-    isStringArray(value) &&
-    value.every((item) => GENRES.some((genre) => genre === item))
-  );
-}
-
-function preserveUnreadablePosts(value: unknown) {
-  try {
-    const stored = window.localStorage.getItem(POST_RECOVERY_KEY);
-    const previous: unknown = stored ? JSON.parse(stored) : [];
-    if (!Array.isArray(previous)) {
-      throw new Error("Saved Bookly post recovery data has an invalid shape.");
-    }
-    window.localStorage.setItem(
-      POST_RECOVERY_KEY,
-      JSON.stringify([...previous, value]),
-    );
-    return true;
-  } catch (error) {
-    console.error("Could not preserve unreadable Bookly posts.", error);
-    return false;
-  }
-}
-
 export function BooklyProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const [books, setBooks] = useState<Book[]>([]);
+  const [posts, setPosts] = useState<FeedPost[]>([]);
+  const [readers, setReaders] = useState<Reader[]>([]);
   const [savedBookIds, setSavedBookIds] = useState<string[]>([]);
-  const [posts, setPosts] = useState<ReaderPost[]>(DEMO_POSTS);
-  const [interests, setInterests] = useState<string[]>(["Fantasy", "Romance"]);
+  const [interests, setInterests] = useState<string[]>(DEFAULT_INTERESTS);
+  const [user, setUser] = useState<BooklyUser | null>(null);
   const [hydrated, setHydrated] = useState(false);
-  const [storageNotice, setStorageNotice] = useState("");
-  const [persistenceBlocked, setPersistenceBlocked] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [pendingBookIds, setPendingBookIds] = useState<string[]>([]);
+  const [errorNotice, setErrorNotice] = useState("");
+  const [legacySnapshot, setLegacySnapshot] = useState(EMPTY_LEGACY_SNAPSHOT);
+  const [migrationMessage, setMigrationMessage] = useState("");
+  const [migrating, setMigrating] = useState(false);
+
+  const refreshData = useCallback(async () => {
+    setLoading(true);
+    setErrorNotice("");
+    try {
+      const session = await booklyApi<{ user: BooklyUser | null }>(
+        "/api/auth/session",
+      );
+      const [bookResponse, postResponse] = await Promise.all([
+        booklyApi<{ books: Book[] }>("/api/books"),
+        booklyApi<{ posts: FeedPost[] }>("/api/posts"),
+      ]);
+
+      setUser(session.user);
+      setBooks(bookResponse.books);
+      setPosts(postResponse.posts);
+      setReaders(uniqueReaders(postResponse.posts));
+
+      if (session.user) {
+        const [library, preferences] = await Promise.all([
+          booklyApi<{ books: Book[] }>("/api/library"),
+          booklyApi<{ genres: string[] }>("/api/preferences"),
+        ]);
+        setSavedBookIds(library.books.map((book) => book.id));
+        setInterests(
+          preferences.genres.length > 0
+            ? preferences.genres
+            : DEFAULT_INTERESTS,
+        );
+      } else {
+        setSavedBookIds([]);
+        setInterests(DEFAULT_INTERESTS);
+      }
+    } catch (error) {
+      console.error("Could not load Bookly data from the database.", error);
+      setErrorNotice(
+        error instanceof Error ? error.message : "Could not load Bookly data.",
+      );
+    } finally {
+      setLoading(false);
+      setHydrated(true);
+    }
+  }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        const stored = window.localStorage.getItem(STORAGE_KEY);
-        if (stored) {
-          const parsed: unknown = JSON.parse(stored);
-          if (typeof parsed !== "object" || parsed === null) {
-            throw new Error("Saved Bookly data has an invalid shape.");
-          }
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      setLegacySnapshot(readLegacyLocalData());
+      await refreshData();
+    });
+    return () => {
+      active = false;
+    };
+  }, [refreshData]);
 
-          const data = parsed as Record<string, unknown>;
-          if (isSavedBookIds(data.savedBookIds)) {
-            setSavedBookIds(data.savedBookIds);
-          } else if (data.savedBookIds !== undefined) {
-            console.error("Could not load Bookly saved books: invalid data.");
-          }
-          if (data.posts !== undefined) {
-            const recoveredPosts = Array.isArray(data.posts)
-              ? data.posts.filter(isReaderPost)
-              : [];
-            if (Array.isArray(data.posts) && recoveredPosts.length === data.posts.length) {
-              setPosts(recoveredPosts);
-            } else {
-              const preserved = preserveUnreadablePosts(data.posts);
-              if (!preserved) setPersistenceBlocked(true);
-              if (recoveredPosts.length > 0) setPosts(recoveredPosts);
-              setStorageNotice(
-                preserved
-                  ? "Some saved posts could not be restored. An untouched copy is preserved in this browser."
-                  : "Some saved posts could not be restored or backed up. Avoid clearing this browser's saved data.",
-              );
-              console.warn("Some saved Bookly posts could not be restored.");
-            }
-          }
-          if (isInterestList(data.interests)) {
-            setInterests(data.interests);
-          } else if (data.interests !== undefined) {
-            console.error("Could not load Bookly interests: invalid data.");
-          }
-        }
+  const requireSignIn = useCallback(() => {
+    if (typeof window !== "undefined") {
+      const next = `${window.location.pathname}${window.location.search}`;
+      router.push(`/login?next=${encodeURIComponent(next)}`);
+    }
+  }, [router]);
+
+  const toggleSavedBook = useCallback(
+    async (bookId: string) => {
+      if (!user) {
+        requireSignIn();
+        return;
+      }
+      if (!books.some((book) => book.id === bookId)) {
+        setErrorNotice("That book is not in the current catalog.");
+        return;
+      }
+      if (pendingBookIds.includes(bookId)) return;
+
+      setPendingBookIds((current) => [...current, bookId]);
+      setErrorNotice("");
+      const currentlySaved = savedBookIds.includes(bookId);
+      try {
+        await booklyApi<{ success: true }>("/api/library", {
+          method: currentlySaved ? "DELETE" : "POST",
+          body: JSON.stringify({ bookId }),
+        });
+        setSavedBookIds((current) =>
+          currentlySaved
+            ? current.filter((id) => id !== bookId)
+            : current.includes(bookId)
+              ? current
+              : [...current, bookId],
+        );
       } catch (error) {
-        console.error("Could not read Bookly data from local storage.", error);
-        setPersistenceBlocked(true);
-        setStorageNotice(
-          "Saved Bookly data could not be read. Avoid clearing this browser's saved data.",
+        console.error("Could not update the Bookly library.", error);
+        setErrorNotice(
+          error instanceof Error ? error.message : "Could not update your library.",
         );
       } finally {
-        setHydrated(true);
+        setPendingBookIds((current) => current.filter((id) => id !== bookId));
       }
-    }, 0);
+    },
+    [books, pendingBookIds, requireSignIn, savedBookIds, user],
+  );
 
-    return () => window.clearTimeout(timer);
-  }, []);
+  const addPost = useCallback(
+    async (post: {
+      bookId: string;
+      type: PostType;
+      content: string;
+      tags: string[];
+    }) => {
+      if (!user) {
+        requireSignIn();
+        return false;
+      }
+      setErrorNotice("");
+      try {
+        await booklyApi<{ postId: string }>("/api/posts", {
+          method: "POST",
+          body: JSON.stringify(post),
+        });
+        const result = await booklyApi<{ posts: FeedPost[] }>("/api/posts");
+        setPosts(result.posts);
+        setReaders(uniqueReaders(result.posts));
+        return true;
+      } catch (error) {
+        console.error("Could not publish a Bookly post.", error);
+        setErrorNotice(
+          error instanceof Error ? error.message : "Could not publish your post.",
+        );
+        return false;
+      }
+    },
+    [requireSignIn, user],
+  );
 
-  useEffect(() => {
-    if (!hydrated || persistenceBlocked) return;
+  const toggleInterest = useCallback(
+    async (interest: string) => {
+      if (!GENRES.some((genre) => genre === interest)) {
+        setErrorNotice("That reading genre is not available.");
+        return;
+      }
+      if (!user) {
+        requireSignIn();
+        return;
+      }
+
+      const nextInterests = interests.includes(interest)
+        ? interests.filter((item) => item !== interest)
+        : [...interests, interest];
+      setErrorNotice("");
+      try {
+        const result = await booklyApi<{ genres: string[] }>(
+          "/api/preferences",
+          {
+            method: "PUT",
+            body: JSON.stringify({ genres: nextInterests }),
+          },
+        );
+        setInterests(result.genres);
+      } catch (error) {
+        console.error("Could not update Bookly reading preferences.", error);
+        setErrorNotice(
+          error instanceof Error
+            ? error.message
+            : "Could not update your reading preferences.",
+        );
+      }
+    },
+    [interests, requireSignIn, user],
+  );
+
+  const signOut = useCallback(async () => {
+    setErrorNotice("");
     try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ savedBookIds, posts, interests }),
+      await booklyApi<{ success: true }>("/api/auth/logout", { method: "POST" });
+      setUser(null);
+      setSavedBookIds([]);
+      setInterests(DEFAULT_INTERESTS);
+      await refreshData();
+    } catch (error) {
+      console.error("Could not sign out of Bookly.", error);
+      setErrorNotice(
+        error instanceof Error ? error.message : "Could not sign out.",
+      );
+    }
+  }, [refreshData]);
+
+  const migrateLocalData = useCallback(async () => {
+    if (!user) {
+      requireSignIn();
+      return;
+    }
+
+    const catalogIds = new Set(books.map((book) => book.id));
+    const savedIds = [
+      ...new Set(
+        legacySnapshot.savedBookIds.filter((bookId) => catalogIds.has(bookId)),
+      ),
+    ];
+    const localPosts = legacySnapshot.authoredPosts.filter((post) =>
+      catalogIds.has(post.bookId),
+    );
+    const excluded =
+      legacySnapshot.invalidEntryCount +
+      legacySnapshot.savedBookIds.filter((bookId) => !catalogIds.has(bookId))
+        .length +
+      legacySnapshot.authoredPosts.filter((post) => !catalogIds.has(post.bookId))
+        .length;
+
+    setMigrating(true);
+    setMigrationMessage("");
+    setErrorNotice("");
+    try {
+      const result = await booklyApi<{
+        success: true;
+        savedBooksImported: number;
+        postsImported: number;
+        preferencesImported: number;
+      }>("/api/migrate-local", {
+        method: "POST",
+        body: JSON.stringify({
+          savedBookIds: savedIds,
+          interests: legacySnapshot.interests,
+          posts: localPosts,
+        }),
+      });
+
+      await refreshData();
+      setMigrationMessage(
+        `Imported ${result.savedBooksImported} saved books, ${result.postsImported} posts, and ${result.preferencesImported} preferences. Your original browser data remains as a backup.${
+          excluded > 0
+            ? ` ${excluded} invalid or unavailable item(s) were not imported; download the backup to review them.`
+            : ""
+        }`,
       );
     } catch (error) {
-      console.error("Could not save Bookly data to local storage.", error);
+      console.error("Could not migrate local Bookly data.", error);
+      setErrorNotice(
+        error instanceof Error
+          ? error.message
+          : "Could not import local data. Your browser backup remains unchanged.",
+      );
+    } finally {
+      setMigrating(false);
     }
-  }, [hydrated, interests, persistenceBlocked, posts, savedBookIds]);
+  }, [books, legacySnapshot, refreshData, requireSignIn, user]);
 
-  const toggleSavedBook = useCallback((bookId: string) => {
-    if (!BOOKS.some((book) => book.id === bookId)) {
-      console.error(`Could not save unknown Bookly book: ${bookId}`);
-      return;
-    }
-    setSavedBookIds((current) =>
-      current.includes(bookId)
-        ? current.filter((id) => id !== bookId)
-        : [...current, bookId],
-    );
-  }, []);
+  const exportLocalData = useCallback(() => {
+    downloadLegacyBackup(legacySnapshot);
+  }, [legacySnapshot]);
 
-  const addPost = useCallback((post: ReaderPost) => {
-    if (!isReaderPost(post) || post.userId !== "you" || post.isDemo) {
-      console.error("Could not publish invalid Bookly post data.");
-      return;
-    }
-    setPosts((current) => [post, ...current]);
-  }, []);
+  const clearErrorNotice = useCallback(() => setErrorNotice(""), []);
 
-  const toggleInterest = useCallback((interest: string) => {
-    if (!GENRES.some((genre) => genre === interest)) {
-      console.error(`Could not select unknown Bookly interest: ${interest}`);
-      return;
-    }
-    setInterests((current) =>
-      current.includes(interest)
-        ? current.filter((item) => item !== interest)
-        : [...current, interest],
-    );
-  }, []);
+  const storageNotice = !legacySnapshot.hasData
+    ? ""
+    : legacySnapshot.readError
+      ? "Bookly could not inspect all previous browser storage. Nothing was changed; download a backup before clearing site data."
+      : legacySnapshot.invalidEntryCount > 0
+        ? "Some previous browser data could not be read completely. It remains untouched; review or download a backup in Profile."
+        : "Previous local Bookly data is still preserved in this browser. Sign in and import it from Profile when ready.";
 
   const value = useMemo(
     () => ({
-      savedBookIds,
+      books,
       posts,
+      readers,
+      savedBookIds,
       interests,
+      user,
       hydrated,
+      loading,
+      pendingBookIds,
+      errorNotice,
       storageNotice,
+      legacySnapshot,
+      migrationMessage,
+      migrating,
+      refreshData,
       toggleSavedBook,
       addPost,
       toggleInterest,
+      signOut,
+      migrateLocalData,
+      exportLocalData,
+      clearErrorNotice,
     }),
     [
       addPost,
+      books,
+      clearErrorNotice,
+      errorNotice,
+      exportLocalData,
       hydrated,
       interests,
+      legacySnapshot,
+      loading,
+      migrateLocalData,
+      migrationMessage,
+      migrating,
+      pendingBookIds,
       posts,
+      readers,
+      refreshData,
       savedBookIds,
+      signOut,
       storageNotice,
       toggleInterest,
       toggleSavedBook,
+      user,
     ],
   );
 
   return (
     <BooklyContext.Provider value={value}>{children}</BooklyContext.Provider>
   );
+}
+
+function uniqueReaders(posts: FeedPost[]) {
+  return [...new Map(posts.map((post) => [post.reader.id, post.reader])).values()];
 }
 
 export function useBookly() {
@@ -212,5 +423,3 @@ export function useBookly() {
   }
   return context;
 }
-
-export { READERS };

@@ -15,7 +15,8 @@ const navigation = [
 
 export function BooklyShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { savedBookIds } = useBookly();
+  const { savedBookIds, user, errorNotice, clearErrorNotice } = useBookly();
+  const profile = user?.profile;
 
   return (
     <div className="app-shell">
@@ -56,15 +57,31 @@ export function BooklyShell({ children }: { children: ReactNode }) {
           <span className="sidebar-card-scribble" aria-hidden="true">✳</span>
         </div>
 
-        <div className="sidebar-profile">
-          <span className="avatar avatar-you">Y</span>
-          <span><strong>Your reading nook</strong><small>Local prototype</small></span>
+        <Link className="sidebar-profile" href="/profile">
+          <span
+            className="avatar avatar-you"
+            style={profile ? { backgroundColor: profile.color } : undefined}
+          >
+            {profile?.initials ?? "Y"}
+          </span>
+          <span>
+            <strong>{profile?.display_name ?? "Your reading nook"}</strong>
+            <small>{user ? profile?.handle ?? user.email : "Sign in or create an account"}</small>
+          </span>
           <Icon name="chevron" />
-        </div>
+        </Link>
         <p className="sidebar-footnote">Made for readers, by readers.<br />A CGT 390 project.</p>
       </aside>
 
       <main className="main-content" id="main-content">
+        {errorNotice && (
+          <div className="app-error-notice" role="alert">
+            <span>{errorNotice}</span>
+            <button type="button" onClick={clearErrorNotice} aria-label="Dismiss message">
+              <Icon name="close" />
+            </button>
+          </div>
+        )}
         {children}
       </main>
 

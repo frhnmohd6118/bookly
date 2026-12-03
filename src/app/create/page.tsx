@@ -5,20 +5,20 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { BookCover } from "@/components/book-cover";
-import { BOOKS, POST_TYPES, type PostType } from "@/lib/bookly-data";
+import { POST_TYPES, type PostType } from "@/lib/bookly-data";
 import { useBookly } from "@/lib/bookly-context";
 
 export default function CreatePostPage() {
   const router = useRouter();
-  const { addPost } = useBookly();
+  const { addPost, books, loading, user } = useBookly();
   const [bookId, setBookId] = useState("");
   const [type, setType] = useState<PostType>("Recommendation");
   const [content, setContent] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [error, setError] = useState("");
-  const selectedBook = BOOKS.find((book) => book.id === bookId);
+  const selectedBook = books.find((book) => book.id === bookId);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const tags = tagsText
       .split(",")
@@ -42,17 +42,13 @@ export default function CreatePostPage() {
       return;
     }
 
-    addPost({
-      id: `post-you-${Date.now()}`,
-      userId: "you",
+    const published = await addPost({
       bookId: selectedBook.id,
       type,
       content: content.trim(),
       tags,
-      createdAt: "just now",
-      isDemo: false,
     });
-    router.push("/");
+    if (published) router.push("/");
   }
 
   return (
@@ -82,11 +78,13 @@ export default function CreatePostPage() {
             aria-describedby="book-choice-help"
           >
             <option value="">Choose from the Bookly shelf</option>
-            {BOOKS.map((book) => (
+            {books.map((book) => (
               <option value={book.id} key={book.id}>{book.title} — {book.author}</option>
             ))}
           </select>
-          <span className="field-help" id="book-choice-help">Demo catalog · {BOOKS.length} books</span>
+          <span className="field-help" id="book-choice-help">
+            {loading ? "Loading the Bookly catalog…" : `Bookly catalog · ${books.length} books`}
+          </span>
 
           {selectedBook && (
             <div className="selected-book">
@@ -157,19 +155,22 @@ export default function CreatePostPage() {
 
           <div className="form-actions">
             <Link href="/" className="cancel-link">Cancel</Link>
-            <button type="submit" className="button button-primary">
-              Publish post <Icon name="arrow" />
+            <button type="submit" className="button button-primary" disabled={loading}>
+              {user ? "Publish post" : "Sign in to publish"} <Icon name="arrow" />
             </button>
           </div>
-          <p className="create-disclaimer"><Icon name="leaf" /> Your post is saved on this device. Sample reader posts are marked demo.</p>
+          <p className="create-disclaimer"><Icon name="leaf" /> Published notes are saved to your account. Sample reader posts are marked demo.</p>
         </div>
 
         <aside className="create-preview">
           <div className="preview-heading"><span>THE LITTLE PREVIEW</span><Icon name="spark" /></div>
           <div className="preview-card">
             <div className="preview-reader">
-              <span className="avatar avatar-you">Y</span>
-              <span><strong>You</strong><small>@your.bookly · just now</small></span>
+              <span className="avatar avatar-you">{user?.profile?.initials ?? "Y"}</span>
+              <span>
+                <strong>{user?.profile?.display_name ?? "You"}</strong>
+                <small>@{user?.profile?.handle ?? "your.bookly"} · just now</small>
+              </span>
             </div>
             <div className="preview-copy">
               <span>{type}</span>

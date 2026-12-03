@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { BookDetail } from "@/components/book-detail";
 import { BOOKS } from "@/lib/bookly-data";
 
@@ -12,9 +11,5 @@ export default async function BookPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const book = BOOKS.find((item) => item.id === id);
-
-  if (!book) notFound();
-
-  return <BookDetail bookId={book.id} />;
+  return <BookDetail bookId={id} />;
 }

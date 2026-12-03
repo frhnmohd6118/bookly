@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { BOOKS } from "@/lib/bookly-data";
 import { useBookly } from "@/lib/bookly-context";
 import { BookCover } from "@/components/book-cover";
 import { Icon } from "@/components/icon";
 
 export default function LibraryPage() {
-  const { savedBookIds, toggleSavedBook, posts } = useBookly();
-  const savedBooks = BOOKS.filter((book) => savedBookIds.includes(book.id));
+  const { books, savedBookIds, toggleSavedBook, posts, user, loading, pendingBookIds } =
+    useBookly();
+  const savedBooks = savedBookIds
+    .map((id) => books.find((book) => book.id === id))
+    .filter((book) => book !== undefined);
 
   return (
     <div className="page-wrap library-page">
@@ -21,7 +23,16 @@ export default function LibraryPage() {
         <span className="library-count"><strong>{savedBooks.length.toString().padStart(2, "0")}</strong> BOOKS SAVED</span>
       </header>
 
-      {savedBooks.length === 0 ? (
+      {loading ? (
+        <p className="data-loading" role="status">Gathering your saved books…</p>
+      ) : !user ? (
+        <div className="empty-state library-empty">
+          <span className="empty-state-icon"><Icon name="user" /></span>
+          <h2>Your shelf follows your account.</h2>
+          <p>Sign in to save books and see your personal library on any device.</p>
+          <Link className="button button-primary" href="/login?next=%2Flibrary">Sign in to Bookly <Icon name="arrow" /></Link>
+        </div>
+      ) : savedBooks.length === 0 ? (
         <div className="empty-state library-empty">
           <span className="empty-state-icon"><Icon name="bookmark" /></span>
           <h2>Your shelf is still a blank page.</h2>
@@ -49,6 +60,7 @@ export default function LibraryPage() {
                       type="button"
                       className="remove-book-button"
                       onClick={() => toggleSavedBook(book.id)}
+                      disabled={pendingBookIds.includes(book.id)}
                       aria-label={`Remove ${book.title} from My Library`}
                     >
                       <Icon name="close" /> Remove
@@ -61,7 +73,7 @@ export default function LibraryPage() {
         </section>
       )}
 
-      <footer className="local-note"><Icon name="leaf" /> Your library is stored only in this browser.</footer>
+      {user && <footer className="local-note"><Icon name="leaf" /> Your library is saved to your Bookly account.</footer>}
     </div>
   );
 }
