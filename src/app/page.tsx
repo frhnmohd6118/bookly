@@ -6,6 +6,7 @@ import { PostCard } from "@/components/post-card";
 import { Icon } from "@/components/icon";
 import { GENRES } from "@/lib/bookly-data";
 import { useBookly } from "@/lib/bookly-context";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 
 export default function DiscoverPage() {
   const { books, interests, posts, storageNotice, loading } = useBookly();
@@ -119,7 +120,11 @@ export default function DiscoverPage() {
               type="button"
               key={genre}
               className={`filter-chip${activeGenre === genre ? " filter-chip-active" : ""}`}
-              onClick={() => setActiveGenre(genre)}
+              onClick={() => {
+                if (activeGenre === genre) return;
+                setActiveGenre(genre);
+                trackAnalyticsEvent("genre_filter", { genre });
+              }}
               aria-pressed={activeGenre === genre}
             >
               {genre === "For you" && <Icon name="spark" />}

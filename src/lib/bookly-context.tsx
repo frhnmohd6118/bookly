@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -18,6 +19,7 @@ import {
   type Reader,
 } from "@/lib/bookly-data";
 import { booklyApi } from "@/lib/bookly-api";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 import {
   downloadLegacyBackup,
   readLegacyLocalData,
@@ -92,6 +94,8 @@ export function BooklyProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [pendingBookIds, setPendingBookIds] = useState<string[]>([]);
+  const pendingBookIdsRef = useRef(new Set<string>());
+  const addingPostRef = useRef(false);
   const [errorNotice, setErrorNotice] = useState("");
   const [legacySnapshot, setLegacySnapshot] = useState(EMPTY_LEGACY_SNAPSHOT);
   const [migrationMessage, setMigrationMessage] = useState("");
@@ -169,11 +173,13 @@ export function BooklyProvider({ children }: { children: ReactNode }) {
         setErrorNotice("That book is not in the current catalog.");
         return;
       }
-      if (pendingBookIds.includes(bookId)) return;
+      if (pendingBookIdsRef.current.has(bookId)) return;
 
+      pendingBookIdsRef.current.add(bookId);
       setPendingBookIds((current) => [...current, bookId]);
       setErrorNotice("");
       const currentlySaved = savedBookIds.includes(bookId);
+      const book = books.find((item) => item.id === bookId);
       try {
         await booklyApi<{ success: true }>("/api/library", {
           method: currentlySaved ? "DELETE" : "POST",
@@ -186,16 +192,23 @@ export function BooklyProvider({ children }: { children: ReactNode }) {
               ? current
               : [...current, bookId],
         );
+        if (book) {
+          trackAnalyticsEvent(currentlySaved ? "remove_book" : "save_book", {
+            book_id: book.id,
+            genre: book.genre,
+          });
+        }
       } catch (error) {
         console.error("Could not update the Bookly library.", error);
         setErrorNotice(
           error instanceof Error ? error.message : "Could not update your library.",
         );
       } finally {
+        pendingBookIdsRef.current.delete(bookId);
         setPendingBookIds((current) => current.filter((id) => id !== bookId));
       }
     },
-    [books, pendingBookIds, requireSignIn, savedBookIds, user],
+    [books, requireSignIn, savedBookIds, user],
   );
 
   const addPost = useCallback(
@@ -209,11 +222,17 @@ export function BooklyProvider({ children }: { children: ReactNode }) {
         requireSignIn();
         return false;
       }
+      if (addingPostRef.current) return false;
+      addingPostRef.current = true;
       setErrorNotice("");
       try {
         await booklyApi<{ postId: string }>("/api/posts", {
           method: "POST",
           body: JSON.stringify(post),
+        });
+        trackAnalyticsEvent("publish_post", {
+          book_id: post.bookId,
+          post_type: post.type,
         });
         const result = await booklyApi<{ posts: FeedPost[] }>("/api/posts");
         setPosts(result.posts);
@@ -225,6 +244,8 @@ export function BooklyProvider({ children }: { children: ReactNode }) {
           error instanceof Error ? error.message : "Could not publish your post.",
         );
         return false;
+      } finally {
+        addingPostRef.current = false;
       }
     },
     [requireSignIn, user],

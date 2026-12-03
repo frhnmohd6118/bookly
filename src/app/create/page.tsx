@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { BookCover } from "@/components/book-cover";
@@ -16,6 +16,8 @@ export default function CreatePostPage() {
   const [content, setContent] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const submissionInProgress = useRef(false);
   const selectedBook = books.find((book) => book.id === bookId);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -42,13 +44,21 @@ export default function CreatePostPage() {
       return;
     }
 
-    const published = await addPost({
-      bookId: selectedBook.id,
-      type,
-      content: content.trim(),
-      tags,
-    });
-    if (published) router.push("/");
+    if (submissionInProgress.current) return;
+    submissionInProgress.current = true;
+    setSubmitting(true);
+    try {
+      const published = await addPost({
+        bookId: selectedBook.id,
+        type,
+        content: content.trim(),
+        tags,
+      });
+      if (published) router.push("/");
+    } finally {
+      submissionInProgress.current = false;
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -155,8 +165,8 @@ export default function CreatePostPage() {
 
           <div className="form-actions">
             <Link href="/" className="cancel-link">Cancel</Link>
-            <button type="submit" className="button button-primary" disabled={loading}>
-              {user ? "Publish post" : "Sign in to publish"} <Icon name="arrow" />
+            <button type="submit" className="button button-primary" disabled={loading || submitting}>
+              {submitting ? "Publishing…" : user ? "Publish post" : "Sign in to publish"} <Icon name="arrow" />
             </button>
           </div>
           <p className="create-disclaimer"><Icon name="leaf" /> Published notes are saved to your account. Sample reader posts are marked demo.</p>

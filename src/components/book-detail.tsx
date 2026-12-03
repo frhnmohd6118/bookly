@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useBookly } from "@/lib/bookly-context";
 import { BookCover } from "@/components/book-cover";
 import { Icon } from "@/components/icon";
 import { PostCard } from "@/components/post-card";
 import { booklyApi } from "@/lib/bookly-api";
 import type { Book } from "@/lib/bookly-data";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 
 export function BookDetail({ bookId }: { bookId: string }) {
   const { posts, savedBookIds, toggleSavedBook, pendingBookIds, user } = useBookly();
@@ -16,12 +17,22 @@ export function BookDetail({ bookId }: { bookId: string }) {
     book?: Book;
     error?: string;
   } | null>(null);
+  const viewedBookId = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
     booklyApi<{ book: Book }>(`/api/books/${encodeURIComponent(bookId)}`)
       .then(({ book: result }) => {
-        if (active) setBookResult({ id: bookId, book: result });
+        if (active) {
+          setBookResult({ id: bookId, book: result });
+          if (viewedBookId.current !== bookId) {
+            viewedBookId.current = bookId;
+            trackAnalyticsEvent("view_book", {
+              book_id: result.id,
+              genre: result.genre,
+            });
+          }
+        }
       })
       .catch((error: unknown) => {
         console.error("Could not retrieve this book's details.", error);

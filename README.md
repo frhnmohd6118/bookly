@@ -39,6 +39,30 @@ Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in
 Site URL and redirect allowlist for `/auth/callback` on local development and
 your deployed site. Email confirmation behavior is controlled by Supabase Auth.
 
+## Google Analytics 4
+
+Set `NEXT_PUBLIC_GA_MEASUREMENT_ID` to your GA4 web stream measurement ID
+(for example, `G-XXXXXXXXXX`) in `.env.local` and in your deployment's
+environment settings. Analytics are not loaded until a visitor opts in through
+the Bookly privacy settings; visitors can change or withdraw that choice later.
+Page views use the route path only (query strings and fragments are omitted).
+Custom events are `discover_view`, `genre_filter`, `view_book`, `save_book`,
+`view_library`, `remove_book`, and `publish_post`; payloads contain only
+catalog book IDs, genres, and post types where relevant.
+
+In the GA4 Admin panel, open **Data streams**, select the web stream, and turn
+off **Enhanced measurement**. This prevents automatic form interactions and
+browser-history page views from being collected; Bookly sends its own
+consent-gated page views instead. No search terms, authentication details, user
+IDs, or post text are included in analytics events.
+
+To verify, accept analytics in the app and visit a few routes/actions. In GA4
+**Reports → Realtime**, check that `page_view` and the custom event names appear.
+For **DebugView**, use a browser with Google Analytics Debugger enabled (or
+enable debug mode for the test browser), then open **Admin → DebugView** and
+inspect each event's parameters. Test a failed save/publish as well: neither
+should produce its corresponding success event.
+
 The database schema and seed data are in `supabase/schema.sql` and
 `supabase/seed.sql`; run the schema before the seed when setting up a new
 project. Do not rerun them on the already-populated project unless needed.

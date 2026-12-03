@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { AnalyticsConsent } from "@/components/analytics-consent";
 import { BooklyShell } from "@/components/bookly-shell";
 import { BooklyProvider } from "@/lib/bookly-context";
 import "./globals.css";
@@ -21,6 +22,7 @@ export default function RootLayout({
         <BooklyProvider>
           <a className="skip-link" href="#main-content">Skip to content</a>
           <BooklyShell>{children}</BooklyShell>
+          <AnalyticsConsent />
         </BooklyProvider>
       </body>
     </html>
