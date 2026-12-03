@@ -41,8 +41,10 @@ export function setAnalyticsConsent(allowed: boolean) {
 
   if (!initialized) {
     window.dataLayer = window.dataLayer ?? [];
-    window.gtag = (...args: unknown[]) => {
-      window.dataLayer?.push(args);
+    window.gtag = function gtag() {
+      // Google’s gtag queue consumes the arguments object, not a rest array.
+      // eslint-disable-next-line prefer-rest-params
+      window.dataLayer?.push(arguments);
     };
     window.gtag("js", new Date());
     window.gtag("consent", "default", {
